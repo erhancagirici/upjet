@@ -161,6 +161,41 @@ func TestTaggerInitialize(t *testing.T) {
 				tags:    externalTags(),
 			},
 		},
+		"NamespacedAndProviderConfigKind": {
+			reason: "Every tag returned by GetExternalTags, including namespace and provider config kind, should be set and persisted.",
+			args: args{mg: func() *taggedManaged {
+				mg := newTagged(externalTags())
+				mg.SetNamespace("team-a")
+				mg.SetProviderConfigReference(&xpv2.ProviderConfigReference{Name: provider, Kind: "ProviderConfig"})
+				return mg
+			}()},
+			want: want{
+				updates: 1,
+				tags: withTags(map[string]*string{
+					xpresource.ExternalResourceTagKeyNamespace:          ptr.To("team-a"),
+					xpresource.ExternalResourceTagKeyProviderConfigKind: ptr.To("ProviderConfig"),
+				}),
+			},
+		},
+		"NamespacedAndProviderConfigKindSteadyState": {
+			reason: "No update is needed when every tag returned by GetExternalTags is already set.",
+			args: args{mg: func() *taggedManaged {
+				mg := newTagged(withTags(map[string]*string{
+					xpresource.ExternalResourceTagKeyNamespace:          ptr.To("team-a"),
+					xpresource.ExternalResourceTagKeyProviderConfigKind: ptr.To("ProviderConfig"),
+				}))
+				mg.SetNamespace("team-a")
+				mg.SetProviderConfigReference(&xpv2.ProviderConfigReference{Name: provider, Kind: "ProviderConfig"})
+				return mg
+			}()},
+			want: want{
+				updates: 0,
+				tags: withTags(map[string]*string{
+					xpresource.ExternalResourceTagKeyNamespace:          ptr.To("team-a"),
+					xpresource.ExternalResourceTagKeyProviderConfigKind: ptr.To("ProviderConfig"),
+				}),
+			},
+		},
 		"ObserveOnly": {
 			reason: "Observe-only resources should not have their spec touched at all.",
 			args:   args{mg: newTagged(nil, xpv2.ManagementActionObserve)},
@@ -224,6 +259,25 @@ func TestSetExternalTagsWithPaved(t *testing.T) {
 					xpresource.ExternalResourceTagKeyKind, kind,
 					xpresource.ExternalResourceTagKeyName, name,
 					xpresource.ExternalResourceTagKeyProvider, provider),
+			},
+		},
+		"AllGivenTags": {
+			args: args{
+				externalTags: map[string]string{
+					xpresource.ExternalResourceTagKeyKind:               kind,
+					xpresource.ExternalResourceTagKeyName:               name,
+					xpresource.ExternalResourceTagKeyNamespace:          "team-a",
+					xpresource.ExternalResourceTagKeyProviderConfigKind: "ProviderConfig",
+				},
+				paved:     fieldpath.Pave(map[string]any{}),
+				fieldName: "tags",
+			},
+			want: want{
+				pavedString: fmt.Sprintf(`{"spec":{"forProvider":{"tags":{"%s":"%s","%s":"%s","%s":"%s","%s":"%s"}}}}`,
+					xpresource.ExternalResourceTagKeyKind, kind,
+					xpresource.ExternalResourceTagKeyName, name,
+					xpresource.ExternalResourceTagKeyNamespace, "team-a",
+					xpresource.ExternalResourceTagKeyProviderConfigKind, "ProviderConfig"),
 			},
 		},
 	}

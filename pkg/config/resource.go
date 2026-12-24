@@ -395,8 +395,8 @@ func (t *Tagger) Initialize(ctx context.Context, mg xpresource.Managed) error {
 }
 
 // hasExternalTags reports whether spec.forProvider.<fieldName> of the paved
-// managed resource already holds each external tag with the value that
-// setExternalTagsWithPaved would write. Any other tags are ignored.
+// managed resource already holds every given external tag with the same
+// value. Any other tags are ignored.
 func hasExternalTags(paved *fieldpath.Paved, fieldName string, externalTags map[string]string) bool {
 	v, err := paved.GetValue(fmt.Sprintf("spec.forProvider.%s", fieldName))
 	if err != nil {
@@ -407,13 +407,9 @@ func hasExternalTags(paved *fieldpath.Paved, fieldName string, externalTags map[
 	if !ok {
 		return false
 	}
-	for _, k := range []string{
-		xpresource.ExternalResourceTagKeyKind,
-		xpresource.ExternalResourceTagKeyName,
-		xpresource.ExternalResourceTagKeyProvider,
-	} {
+	for k, want := range externalTags {
 		// A missing, null or non-string value counts as a mismatch.
-		if s, ok := tags[k].(string); !ok || s != externalTags[k] {
+		if s, ok := tags[k].(string); !ok || s != want {
 			return false
 		}
 	}
@@ -421,10 +417,9 @@ func hasExternalTags(paved *fieldpath.Paved, fieldName string, externalTags map[
 }
 
 func setExternalTagsWithPaved(externalTags map[string]string, paved *fieldpath.Paved, fieldName string) ([]byte, error) {
-	tags := map[string]*string{
-		xpresource.ExternalResourceTagKeyKind:     ptr.To(externalTags[xpresource.ExternalResourceTagKeyKind]),
-		xpresource.ExternalResourceTagKeyName:     ptr.To(externalTags[xpresource.ExternalResourceTagKeyName]),
-		xpresource.ExternalResourceTagKeyProvider: ptr.To(externalTags[xpresource.ExternalResourceTagKeyProvider]),
+	tags := make(map[string]*string, len(externalTags))
+	for k, v := range externalTags {
+		tags[k] = ptr.To(v)
 	}
 
 	if err := paved.SetValue(fmt.Sprintf("spec.forProvider.%s", fieldName), tags); err != nil {
