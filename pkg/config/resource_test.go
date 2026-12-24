@@ -19,7 +19,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	k8sschema "k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -54,23 +53,6 @@ type taggedParameters struct {
 // and makes the resource report a real kind so that the external tags have
 // realistic values.
 func (t *taggedManaged) GetObjectKind() k8sschema.ObjectKind { return &t.TypeMeta }
-
-// DeepCopyObject is what the fix relies on, so it has to actually deep copy the
-// tags map, just like the generated DeepCopyObject of a real managed resource.
-func (t *taggedManaged) DeepCopyObject() runtime.Object {
-	out := *t
-	if t.Spec.ForProvider.Tags != nil {
-		out.Spec.ForProvider.Tags = make(map[string]*string, len(t.Spec.ForProvider.Tags))
-		for k, v := range t.Spec.ForProvider.Tags {
-			if v == nil {
-				out.Spec.ForProvider.Tags[k] = nil
-				continue
-			}
-			out.Spec.ForProvider.Tags[k] = ptr.To(*v)
-		}
-	}
-	return &out
-}
 
 func TestTaggerInitialize(t *testing.T) {
 	errBoom := errors.New("boom")
@@ -155,6 +137,24 @@ func TestTaggerInitialize(t *testing.T) {
 			reason: "An external tag with a stale value should be corrected and persisted.",
 			args: args{mg: newTagged(withTags(map[string]*string{
 				xpresource.ExternalResourceTagKeyName: ptr.To("some-old-name"),
+			}))},
+			want: want{
+				updates: 1,
+				tags:    externalTags(),
+			},
+		},
+		"UserTagsOnly": {
+			reason: "External tags missing next to user tags should be added, keeping the user tags.",
+			args:   args{mg: newTagged(map[string]*string{"owner": ptr.To("team-a")})},
+			want: want{
+				updates: 1,
+				tags:    withTags(map[string]*string{"owner": ptr.To("team-a")}),
+			},
+		},
+		"ExternalTagNull": {
+			reason: "An external tag with a null value should be set and persisted.",
+			args: args{mg: newTagged(withTags(map[string]*string{
+				xpresource.ExternalResourceTagKeyKind: nil,
 			}))},
 			want: want{
 				updates: 1,

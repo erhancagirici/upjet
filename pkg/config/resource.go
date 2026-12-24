@@ -22,7 +22,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
-	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/utils/ptr"
@@ -380,29 +379,45 @@ func (t *Tagger) Initialize(ctx context.Context, mg xpresource.Managed) error {
 	if err != nil {
 		return err
 	}
-	pavedByte, err := setExternalTagsWithPaved(xpresource.GetExternalTags(mg), paved, t.fieldName)
+	externalTags := xpresource.GetExternalTags(mg)
+	if hasExternalTags(paved, t.fieldName, externalTags) {
+		// The external tags are already in the spec
+		return nil
+	}
+	pavedByte, err := setExternalTagsWithPaved(externalTags, paved, t.fieldName)
 	if err != nil {
 		return err
 	}
-	// Note that the unmarshal below merges the external tags into the
-	// existing tags map instead of replacing it, so the user's own tags are
-	// preserved. This also means we cannot compare the paved bytes to decide
-	// whether anything changed; we have to compare the managed resource
-	// itself, before and after the merge.
-	before := mg.DeepCopyObject()
 	if err := json.Unmarshal(pavedByte, mg); err != nil {
 		return err
 	}
-	if equality.Semantic.DeepEqual(before, mg) {
-		// The external tags are already in the spec. Initialize is called on
-		// every reconcile, so without this check we would issue a no-op update
-		// request for every managed resource on every poll.
-		return nil
+	return t.kube.Update(ctx, mg)
+}
+
+// hasExternalTags reports whether spec.forProvider.<fieldName> of the paved
+// managed resource already holds each external tag with the value that
+// setExternalTagsWithPaved would write. Any other tags are ignored.
+func hasExternalTags(paved *fieldpath.Paved, fieldName string, externalTags map[string]string) bool {
+	v, err := paved.GetValue(fmt.Sprintf("spec.forProvider.%s", fieldName))
+	if err != nil {
+		// The tags field is not set yet, or cannot be read.
+		return false
 	}
-	if err := t.kube.Update(ctx, mg); err != nil {
-		return err
+	tags, ok := v.(map[string]any)
+	if !ok {
+		return false
 	}
-	return nil
+	for _, k := range []string{
+		xpresource.ExternalResourceTagKeyKind,
+		xpresource.ExternalResourceTagKeyName,
+		xpresource.ExternalResourceTagKeyProvider,
+	} {
+		// A missing, null or non-string value counts as a mismatch.
+		if s, ok := tags[k].(string); !ok || s != externalTags[k] {
+			return false
+		}
+	}
+	return true
 }
 
 func setExternalTagsWithPaved(externalTags map[string]string, paved *fieldpath.Paved, fieldName string) ([]byte, error) {
