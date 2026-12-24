@@ -24,7 +24,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/crossplane/upjet/v2/pkg/config/conversion"
@@ -417,12 +416,7 @@ func hasExternalTags(paved *fieldpath.Paved, fieldName string, externalTags map[
 }
 
 func setExternalTagsWithPaved(externalTags map[string]string, paved *fieldpath.Paved, fieldName string) ([]byte, error) {
-	tags := make(map[string]*string, len(externalTags))
-	for k, v := range externalTags {
-		tags[k] = ptr.To(v)
-	}
-
-	if err := paved.SetValue(fmt.Sprintf("spec.forProvider.%s", fieldName), tags); err != nil {
+	if err := paved.SetValue(fmt.Sprintf("spec.forProvider.%s", fieldName), externalTags); err != nil {
 		return nil, err
 	}
 	pavedByte, err := paved.MarshalJSON()
